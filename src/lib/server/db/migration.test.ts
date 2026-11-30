@@ -25,7 +25,8 @@ const MIGRATIONS = [
 	'0014_applied_posters_item_index.sql',
 	'0015_drop_cached_html_pages.sql',
 	'0016_scope_trigger_skip_unchanged.sql',
-	'0017_candidate_fk_indexes.sql'
+	'0017_candidate_fk_indexes.sql',
+	'0018_outcome_latest_job_index.sql'
 ] as const;
 
 const clients: Client[] = [];
@@ -836,6 +837,20 @@ describe('0008 multi-server foundation migration', () => {
 			const detail = plan.rows.map((row) => String(row.detail)).join(' ');
 			expect(detail).toContain(`USING COVERING INDEX ${table}_candidate_idx`);
 		}
+	});
+
+	it("finds an item's latest job outcome from the index, not by reading every outcome", async () => {
+		const client = memoryClient();
+		await applyThrough(client, 18);
+		// The library's review state asks this for every title; with an outcome per title
+		// per sync, reading the rows instead took seconds and froze the server.
+		const plan = await client.execute({
+			sql: `explain query plan select max(job_id) from job_item_outcomes
+				where server_instance_id = ? and media_item_id = ?`,
+			args: ['server-a', 1]
+		});
+		const detail = plan.rows.map((row) => String(row.detail)).join(' ');
+		expect(detail).toContain('USING COVERING INDEX job_item_outcomes_server_item_job_idx');
 	});
 
 	it('purges disposable URL payloads and clears credential-bearing current artwork URLs', async () => {
