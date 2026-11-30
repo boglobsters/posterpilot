@@ -127,6 +127,13 @@
       "when": 1795659115419,
       "tag": "0017_candidate_fk_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796072381903,
+      "tag": "0018_outcome_latest_job_index",
+      "breakpoints": true
     }
   ]
 }
