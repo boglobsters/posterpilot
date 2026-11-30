@@ -60,7 +60,9 @@ export function startLagMonitor(
 		((lag: LagReport) =>
 			console.warn(
 				`[lag] ${new Date().toISOString()} event loop blocked ${lag.blockedMs} ms` +
-					(lag.activity ? ` during "${lag.activity}" (noted ${lag.activityAgeMs} ms earlier)` : ' (no job activity)')
+					(lag.activity
+						? ` during "${lag.activity}" (noted ${lag.activityAgeMs} ms earlier)`
+						: ' (no job activity)')
 			));
 	let previous = performance.now();
 	const timer = setInterval(() => {

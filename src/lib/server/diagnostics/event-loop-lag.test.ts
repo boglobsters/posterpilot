@@ -16,7 +16,9 @@ describe('measureLag', () => {
 	});
 
 	it('names the activity noted before the block and how long ago', () => {
-		expect(measureLag(1000, 4000, 500, 250, { label: 'discover#7 Better Call Saul', at: 900 })).toEqual({
+		expect(
+			measureLag(1000, 4000, 500, 250, { label: 'discover#7 Better Call Saul', at: 900 })
+		).toEqual({
 			blockedMs: 2500,
 			activity: 'discover#7 Better Call Saul',
 			activityAgeMs: 3100
