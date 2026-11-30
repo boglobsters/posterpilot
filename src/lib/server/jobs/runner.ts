@@ -27,6 +27,7 @@ import {
 	runTmdbRepairJob,
 	runUndoJob
 } from './tasks';
+import { noteActivity } from '$lib/server/diagnostics/event-loop-lag';
 import type {
 	JobContext,
 	JobItemOutcomeInput,
@@ -662,6 +663,11 @@ async function runClaimed(entry: { job: JobRow; attempt: AttemptRow }): Promise<
 	}, HEARTBEAT_MS);
 	(heartbeatTimer as unknown as { unref?: () => void }).unref?.();
 	await emit(job.id);
+	// Names this job in event-loop lag reports (see diagnostics/event-loop-lag).
+	let activityPhase: string | null = null;
+	const activityLabel = (detail?: string | null) =>
+		`${payload.kind}#${job.id}${activityPhase ? ` ${activityPhase}` : ''}${detail ? `: ${detail}` : ''}`;
+	noteActivity(activityLabel());
 
 	const ctx: JobContext = {
 		jobId: job.id,
@@ -674,6 +680,8 @@ async function runClaimed(entry: { job: JobRow; attempt: AttemptRow }): Promise<
 						.replace(/[^a-z0-9_.-]/g, '_')
 						.slice(0, 80)
 				: null;
+			activityPhase = normalized;
+			noteActivity(activityLabel());
 			await db
 				.update(jobs)
 				.set({ phase: normalized, updatedAt: now() })
@@ -700,6 +708,7 @@ async function runClaimed(entry: { job: JobRow; attempt: AttemptRow }): Promise<
 			if (!Number.isSafeInteger(processed) || processed < 0) {
 				throw new RangeError('job_progress_invalid');
 			}
+			noteActivity(activityLabel(currentItem));
 			await db
 				.update(jobs)
 				.set({
@@ -835,6 +844,7 @@ async function runClaimed(entry: { job: JobRow; attempt: AttemptRow }): Promise<
 		clearInterval(stallTimer);
 		clearInterval(heartbeatTimer);
 		cancelled.delete(job.id);
+		noteActivity(null);
 	}
 }
 

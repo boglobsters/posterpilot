@@ -26,6 +26,7 @@ import { maintenanceBlocksRequest } from '$lib/server/maintenance-http';
 import { reconcileThumbCacheDisk } from '$lib/server/posters/thumb-cache';
 import { getAppearanceState } from '$lib/server/appearance';
 import { formatRequestError } from '$lib/server/db/error-detail';
+import { startLagMonitor } from '$lib/server/diagnostics/event-loop-lag';
 
 // Run database migrations once at server startup, before any request is handled.
 await migrateDb();
@@ -86,6 +87,10 @@ await recoverInterruptedRevisionGroups(db).catch(() => undefined);
 // Poll persisted interval/calendar occurrences after recovery. The timer is
 // unreferenced so it never delays process shutdown.
 startAutomationScheduler();
+
+// Log whenever the thread that serves pages is blocked for 250 ms or more, naming the
+// job and title it was busy with, so slow pages can be traced to their cause.
+startLagMonitor();
 
 // Boot-time hygiene: warn if the encryption key file is group/world-accessible.
 warnIfKeyFileInsecure();
