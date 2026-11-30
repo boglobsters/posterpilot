@@ -33,7 +33,11 @@ export interface StatementCollector {
 function runtimeCollect(): boolean {
 	const bun = (globalThis as { Bun?: { gc?: (force: boolean) => void } }).Bun;
 	if (typeof bun?.gc !== 'function') return false;
+	const started = performance.now();
 	bun.gc(true);
+	const took = performance.now() - started;
+	// Fork diagnostics: a forced collection holds the only thread; report slow ones.
+	if (took >= 250) console.warn(`[lag] forced garbage collection took ${Math.round(took)} ms`);
 	return true;
 }
 
@@ -55,11 +59,23 @@ export function createStatementCollector(
 	};
 }
 
+/**
+ * Fork diagnostics: libsql runs each statement on the only thread, so a slow one freezes
+ * every page. Name statements that take a second or more (SQL text only, no arguments).
+ */
+function reportSlowStatement(stmt: InStatement, tookMs: number): void {
+	if (tookMs < 1000) return;
+	const sql = (typeof stmt === 'string' ? stmt : stmt.sql).replace(/\s+/g, ' ').slice(0, 300);
+	console.warn(`[lag] slow statement ${Math.round(tookMs)} ms: ${sql}`);
+}
+
 /** Wrap a transaction so its statements count toward the collector too. */
 function countedTransaction(tx: Transaction, collector: StatementCollector): Transaction {
 	return {
 		execute: async (stmt: InStatement) => {
+			const started = performance.now();
 			const result = await tx.execute(stmt);
+			reportSlowStatement(stmt, performance.now() - started);
 			await collector.note();
 			return result;
 		},
@@ -85,10 +101,12 @@ function countedTransaction(tx: Transaction, collector: StatementCollector): Tra
 export function withStatementCollection(client: Client, collector: StatementCollector): Client {
 	return {
 		execute: async (stmtOrSql: InStatement, args?: InArgs): Promise<ResultSet> => {
+			const started = performance.now();
 			const result =
 				typeof stmtOrSql === 'string'
 					? await client.execute(stmtOrSql, args)
 					: await client.execute(stmtOrSql);
+			reportSlowStatement(stmtOrSql, performance.now() - started);
 			await collector.note();
 			return result;
 		},
