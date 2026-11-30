@@ -478,7 +478,9 @@ export const jobItemOutcomes = sqliteTable(
 	},
 	(t) => [
 		index('job_item_outcomes_retry_idx').on(t.jobId, t.status, t.retryable),
-		index('job_item_outcomes_server_item_idx').on(t.serverInstanceId, t.mediaItemId)
+		// job_id last: the review state reads each item's latest outcome (max job_id), which
+		// this answers from the index instead of reading every outcome the item ever had.
+		index('job_item_outcomes_server_item_job_idx').on(t.serverInstanceId, t.mediaItemId, t.jobId)
 	]
 );
 
