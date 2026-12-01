@@ -336,6 +336,48 @@ describe('automation store', () => {
 		expect(after.nextRunAt).toBe(before);
 	});
 
+	it('folds a burst of whole-library webhooks into the run still waiting (fork-only)', async () => {
+		const repository = store();
+		const created = await repository.create(
+			definition({ timing: { triggerType: 'event', eventType: 'sync_completed' } })
+		);
+		const { token } = await repository.rotateWebhookToken(created.id, 'server-a');
+		const deliver = (eventIdentity: string) =>
+			repository.deliverWebhook({
+				scheduleId: created.id,
+				token,
+				eventType: 'sync_completed',
+				eventIdentity,
+				occurredAt: new Date(now)
+			});
+
+		// A season import: one call per episode while the first run has not started.
+		const first = await deliver('sonarr-Download-1');
+		now = new Date(now.getTime() + 1000);
+		expect((await deliver('sonarr-Download-2')).id).toBe(first.id);
+		now = new Date(now.getTime() + 1000);
+		expect((await deliver('sonarr-Download-3')).id).toBe(first.id);
+		expect(await database.select().from(automationOccurrences)).toHaveLength(1);
+
+		// Queued behind other work, the run still has not read the library.
+		const [queued] = await database
+			.insert(jobs)
+			.values({ type: 'automation', status: 'pending', serverInstanceId: 'server-a' })
+			.returning();
+		expect(await repository.attachJob(first.id, queued.id)).toBe(true);
+		now = new Date(now.getTime() + 1000);
+		expect((await deliver('sonarr-Download-4')).id).toBe(first.id);
+
+		// Once it runs, a new import may have come too late for it: queue one more run.
+		await database.update(jobs).set({ status: 'running' }).where(eq(jobs.id, queued.id));
+		now = new Date(now.getTime() + 1000);
+		const next = await deliver('sonarr-Download-5');
+		expect(next.id).not.toBe(first.id);
+		now = new Date(now.getTime() + 1000);
+		expect((await deliver('sonarr-Download-6')).id).toBe(next.id);
+		expect(await database.select().from(automationOccurrences)).toHaveLength(2);
+	});
+
 	it('pauses an automation at its consecutive failure threshold', async () => {
 		const repository = store();
 		await repository.create(definition({ failurePauseThreshold: 2 }));

@@ -838,6 +838,15 @@ export function createAutomationStore(database: Database, options: AutomationSto
 			storeError('webhook_item_scope_mismatch', 'sourceItemIds');
 		}
 		const idBySource = new Map(scopedItems.map((item) => [item.ratingKey, item.id]));
+		// Fork-only (boglobsters/posterpilot): a whole-library delivery joins a run of the
+		// same automation that has not started yet. Sonarr calls once per imported episode,
+		// so a season import used to queue dozens of full-library runs back to back; a run
+		// still waiting will read the library after all of them anyway. A run already
+		// underway may have read the library before the new import, so it does not count.
+		if (sourceItemIds.length === 0) {
+			const waiting = await waitingWholeLibraryOccurrence(row.id);
+			if (waiting) return publicOccurrence(waiting);
+		}
 		return materializeEventOccurrence({
 			scheduleId: row.id,
 			serverInstanceId: row.serverInstanceId,
@@ -847,6 +856,33 @@ export function createAutomationStore(database: Database, options: AutomationSto
 			itemIds: sourceItemIds.map((sourceId) => idBySource.get(sourceId)!),
 			viaWebhook: true
 		});
+	}
+
+	/**
+	 * Fork-only: the newest whole-library run of this automation that has not started —
+	 * not yet queued as a job, or queued behind other work. Null when there is none.
+	 */
+	async function waitingWholeLibraryOccurrence(scheduleId: string): Promise<OccurrenceRow | null> {
+		const rows = await database
+			.select({ occurrence: automationOccurrences, jobStatus: jobs.status })
+			.from(automationOccurrences)
+			.leftJoin(jobs, eq(jobs.id, automationOccurrences.jobId))
+			.where(
+				and(
+					eq(automationOccurrences.scheduleId, scheduleId),
+					inArray(automationOccurrences.status, ['pending', 'running'])
+				)
+			)
+			.orderBy(desc(automationOccurrences.createdAt));
+		for (const { occurrence, jobStatus } of rows) {
+			const notStarted =
+				occurrence.jobId === null || jobStatus === 'pending' || jobStatus === 'retry_scheduled';
+			if (!notStarted) continue;
+			const payload = occurrence.payload as { itemIds?: unknown };
+			if (Array.isArray(payload.itemIds) && payload.itemIds.length > 0) continue;
+			return occurrence;
+		}
+		return null;
 	}
 
 	async function pendingOccurrences(limit = 100): Promise<PendingAutomationOccurrence[]> {
