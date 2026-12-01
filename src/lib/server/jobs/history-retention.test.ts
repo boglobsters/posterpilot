@@ -100,7 +100,13 @@ beforeEach(async () => {
 		await database
 			.insert(mediaItems)
 			.values([
-				{ serverInstanceId: 'server-a', ratingKey: 'a', sectionKey: 'm', type: 'movie', title: 'A' },
+				{
+					serverInstanceId: 'server-a',
+					ratingKey: 'a',
+					sectionKey: 'm',
+					type: 'movie',
+					title: 'A'
+				},
 				{ serverInstanceId: 'server-a', ratingKey: 'b', sectionKey: 'm', type: 'movie', title: 'B' }
 			])
 			.returning()
