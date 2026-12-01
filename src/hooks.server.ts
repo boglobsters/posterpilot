@@ -1,7 +1,8 @@
 import { type Handle, type HandleServerError, json, redirect } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import { env } from '$env/dynamic/private';
-import { db, migrateDb, restoreBootResult } from '$lib/server/db';
+import { databaseClient, db, migrateDb, restoreBootResult } from '$lib/server/db';
+import { pruneHistory } from '$lib/server/jobs/history-retention';
 import { recoverInterruptedRevisionGroups } from '$lib/server/artwork-revisions/group-recovery';
 import { finalizeApplicationRestoreBoot } from '$lib/server/backups/restore-boot';
 import { enqueueJobDetailed, markInterruptedJobs } from '$lib/server/jobs/runner';
@@ -71,6 +72,31 @@ const httpCachePruner = setInterval(() => {
 	void pruneExpiredHttpCache().catch(() => undefined);
 }, PLAN_PRUNE_INTERVAL_MS);
 httpCachePruner.unref();
+
+// Fork-only: trim old job outcomes and no-op match audits (see jobs/history-retention).
+// Runs in the background in small batches, so startup and pages are not held up; a run
+// still going when the next one is due is left to finish.
+let historyPruneRunning = false;
+async function pruneOldHistory(): Promise<void> {
+	if (historyPruneRunning) return;
+	historyPruneRunning = true;
+	try {
+		const started = Date.now();
+		const removed = await pruneHistory(databaseClient);
+		if (removed.outcomes || removed.audits) {
+			console.info(
+				`[retention] removed ${removed.outcomes} job outcomes and ${removed.audits} match audits in ${Math.round((Date.now() - started) / 1000)} s`
+			);
+		}
+	} catch (error) {
+		console.warn('[retention] history cleanup failed', error);
+	} finally {
+		historyPruneRunning = false;
+	}
+}
+void pruneOldHistory();
+const historyPruner = setInterval(() => void pruneOldHistory(), PLAN_PRUNE_INTERVAL_MS);
+historyPruner.unref();
 
 // Configure scheduling before durable recovery can resume a sync that emits an
 // automation event. The scheduler module deliberately does not import the worker.
