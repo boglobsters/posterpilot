@@ -348,6 +348,14 @@ describe('durable TMDB repair state', () => {
 			payload: { kind: 'tmdb_repair', serverInstanceId: 'server-b' }
 		});
 
+		// Other job types are never read: a payload SQLite cannot parse proves it, since
+		// json_extract on it would throw. (Every page load reads this state.)
+		await client.execute({
+			sql: `insert into jobs (server_instance_id, type, status, payload, created_at, updated_at)
+				values ('server-a', 'apply', 'completed', 'not json', 0, 0)`,
+			args: []
+		});
+
 		const state = await createTmdbRepairRepository(database).getState('server-a');
 		expect(state.pendingCount).toBe(2);
 		expect(state.job).toMatchObject({ id: retry.id, status: 'running' });

@@ -91,7 +91,12 @@ export function createTmdbRepairRepository(database: Database) {
 						eq(jobs.serverInstanceId, serverInstanceId),
 						or(
 							eq(jobs.type, 'tmdb_repair'),
-							sql`json_extract(${jobs.payload}, '$.kind') = 'tmdb_repair'`
+							// Only a retry row keeps its kind in the payload alone. Reading every
+							// row's payload made each page load parse all stored apply plans.
+							and(
+								eq(jobs.type, 'retry'),
+								sql`json_extract(${jobs.payload}, '$.kind') = 'tmdb_repair'`
+							)
 						)
 					)
 				)
