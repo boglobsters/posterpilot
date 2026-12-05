@@ -802,6 +802,30 @@ describe('job runner', () => {
 		await waitFor(first.jobId, ['completed']);
 	});
 
+	it('lets a running job queue its own child, which runs after it (fork-only)', async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		h.syncImpl = async () => gate;
+		const parent = await enqueueJobDetailed({ kind: 'sync', serverInstanceId: SERVER_ID });
+		await waitFor(parent.jobId, ['running']);
+		const child = await enqueueJobDetailed(
+			{ kind: 'discover', serverInstanceId: SERVER_ID, itemIds: [1] },
+			{ parentJobId: parent.jobId }
+		);
+		expect(child.reused).toBe(false);
+		expect(await getJob(child.jobId)).toMatchObject({
+			status: 'pending',
+			parentJobId: parent.jobId
+		});
+		// Anyone else still conflicts with the running parent.
+		await expect(
+			enqueueJobDetailed({ kind: 'discover', serverInstanceId: SERVER_ID, itemIds: [2] })
+		).rejects.toMatchObject({ code: 'job_conflict', conflictingJobId: parent.jobId });
+		release();
+		await waitFor(parent.jobId, ['completed']);
+		await waitFor(child.jobId, ['completed']);
+	});
+
 	it('blocks new jobs in maintenance while draining work accepted before it', async () => {
 		let release!: () => void;
 		const gate = new Promise<void>((resolve) => (release = resolve));

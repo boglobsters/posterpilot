@@ -156,7 +156,8 @@ function descriptorFromRow(
 }
 
 async function findExistingOrConflict(
-	descriptor: JobDescriptor
+	descriptor: JobDescriptor,
+	parentJobId: number | null = null
 ): Promise<{ existing?: JobRow; conflict?: JobRow }> {
 	const active = await db
 		.select()
@@ -170,6 +171,10 @@ async function findExistingOrConflict(
 		) {
 			return { existing: row };
 		}
+		// Fork-only: a job handing work to its own child still holds the scope while it
+		// finishes. The single worker runs the child only after the parent ends, so the
+		// parent is no conflict (the automation apply and episode-fill steps queue this way).
+		if (parentJobId !== null && row.id === parentJobId) continue;
 		try {
 			const relationship = relateJobs(descriptor, descriptorFromRow(row));
 			if (relationship === 'equivalent') return { existing: row };
@@ -204,7 +209,7 @@ export async function enqueueJobDetailed(
 		persistedType: options.persistedType,
 		idempotencySalt: `trigger:${trigger};input:${options.idempotencySalt ?? ''}`
 	});
-	const conflict = await findExistingOrConflict(descriptor);
+	const conflict = await findExistingOrConflict(descriptor, options.parentJobId ?? null);
 	if (conflict.existing) return { jobId: conflict.existing.id, reused: true };
 	if (conflict.conflict) {
 		throw new JobConflictError(conflict.conflict.id, conflict.conflict.type);
