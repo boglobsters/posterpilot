@@ -14,8 +14,7 @@ export function createTimeSlicer(
 ): () => Promise<void> {
 	const sliceMs = options.sliceMs ?? 50;
 	const now = options.now ?? (() => performance.now());
-	const pause =
-		options.pause ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+	const pause = options.pause ?? (() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 	let sliceStartedAt = now();
 	return async () => {
 		if (now() - sliceStartedAt < sliceMs) return;
