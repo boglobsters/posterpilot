@@ -28,6 +28,7 @@ import {
 	runUndoJob
 } from './tasks';
 import { noteActivity } from '$lib/server/diagnostics/event-loop-lag';
+import { createTimeSlicer } from './time-slice';
 import type {
 	JobContext,
 	JobItemOutcomeInput,
@@ -668,6 +669,9 @@ async function runClaimed(entry: { job: JobRow; attempt: AttemptRow }): Promise<
 	}, HEARTBEAT_MS);
 	(heartbeatTimer as unknown as { unref?: () => void }).unref?.();
 	await emit(job.id);
+	// Each progress or outcome write is a point where a long job hands the thread back
+	// to page requests once it has held it for a slice (see jobs/time-slice).
+	const yieldSlice = createTimeSlicer();
 	// Names this job in event-loop lag reports (see diagnostics/event-loop-lag).
 	let activityPhase: string | null = null;
 	const activityLabel = (detail?: string | null) =>
@@ -713,6 +717,7 @@ async function runClaimed(entry: { job: JobRow; attempt: AttemptRow }): Promise<
 			if (!Number.isSafeInteger(processed) || processed < 0) {
 				throw new RangeError('job_progress_invalid');
 			}
+			await yieldSlice();
 			noteActivity(activityLabel(currentItem));
 			await db
 				.update(jobs)
@@ -727,9 +732,10 @@ async function runClaimed(entry: { job: JobRow; attempt: AttemptRow }): Promise<
 			await heartbeat(job.id, job.attempt);
 			await emit(job.id);
 		},
-		recordOutcome: (outcome) => {
+		recordOutcome: async (outcome) => {
 			touch();
-			return insertOutcome(job, attempt, outcome);
+			await insertOutcome(job, attempt, outcome);
+			await yieldSlice();
 		}
 	};
 
